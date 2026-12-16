@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.11] - 2026-12-15
+
+### Added
+
+- `${config_sets.<set>.<key>}` references now resolve securely at deploy time: secrets
+  are fetched from SI SaaS, injected into function environments and database passwords,
+  and never appear in YAML, state, diffs or deployment events. Existing `${vars.*}` and
+  `${stages.*}` concatenation keeps working
+  ([#312](https://github.com/geek-fun/serverlessinsight/pull/312)).
+- New `si config` command group (`list`/`set`/`versions`/`release`/`tag`/`delete`) manages
+  config sets from the terminal; values are entered via hidden prompt or stdin, never as
+  a command-line flag ([#312](https://github.com/geek-fun/serverlessinsight/pull/312)).
+- Deployments now inject `SI_CONFIG_TOKEN` and `SI_CONSOLE_URL`, so function code can
+  read configuration snapshots at runtime through `@geek-fun/serverless-adapter/config`
+  — config changes take effect on the next snapshot fetch without redeploying
+  ([#312](https://github.com/geek-fun/serverlessinsight/pull/312)).
+- `si local` writes the resolved config snapshot to `.serverlessinsight/local-config.json`
+  for local consumption by the runtime SDK
+  ([#312](https://github.com/geek-fun/serverlessinsight/pull/312)).
+
+### Changed
+
+- Deployment events follow a versioned v2 protocol: deterministic ordering with
+  status-anchored timeline summaries, and queued batches now survive shutdown and replay
+  safely ([#318](https://github.com/geek-fun/serverlessinsight/pull/318)).
+
+### Fixed
+
+- Report-style command output prints as a single block instead of interleaved lines
+  ([#317](https://github.com/geek-fun/serverlessinsight/pull/317)).
+- `si migrate` reads the YAML skeleton without requiring full schema validation
+  ([#316](https://github.com/geek-fun/serverlessinsight/pull/316)).
+
 ## [0.9.10] - 2026-11-19
 
 ### Added
