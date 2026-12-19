@@ -613,12 +613,14 @@ describe('Fc3Resource', () => {
         },
       };
 
+      mockedStatSync.mockReturnValue({ size: 80 * 1024 * 1024 });
       mockedFc3Operations.getFunction.mockResolvedValue(mockFunctionInfo);
       const readyState = { ...taintedState, _ready: true };
       mockedStateManager.setResource.mockReturnValue(readyState);
 
       await createResource(mockContext, testFunction, taintedState);
 
+      expect(mockedOssOperations.putFile).not.toHaveBeenCalled();
       expect(mockedFc3Operations.createFunction).not.toHaveBeenCalled();
       expect(mockedFc3Operations.getFunction).toHaveBeenCalledWith('test-function');
     });
@@ -693,7 +695,7 @@ describe('Fc3Resource', () => {
     });
 
     it('should upload code to OSS and pass ossCode when package exceeds size limit', async () => {
-      const largeSize = 80 * 1024 * 1024;
+      const largeSize = 70 * 1024 * 1024 + 1;
       mockedStatSync.mockReturnValue({ size: largeSize });
       mockedOssOperations.getBucket.mockResolvedValue(null);
       mockedFc3Operations.getFunction.mockResolvedValueOnce(mockFunctionInfo);
@@ -711,9 +713,11 @@ describe('Fc3Resource', () => {
       });
       expect(mockedOssOperations.putFile).toHaveBeenCalledWith(
         'si-bootstrap-artifacts-cn-hangzhou',
-        expect.stringMatching(/^fc3-code\/test-function\/.*\.zip$/),
+        'fc3-code/test-function/mock-code-hash.zip',
         'test.zip',
+        { multipart: true },
       );
+      expect(mockedHashUtils.computeZipContentHash).toHaveBeenCalledTimes(1);
       expect(mockedFc3Operations.createFunction).toHaveBeenCalledWith(
         expect.anything(),
         'test.zip',
@@ -724,8 +728,36 @@ describe('Fc3Resource', () => {
       );
     });
 
+    it('should never reconcile an OSS timeout as a successful FC3 create', async () => {
+      mockedStatSync.mockReturnValue({ size: 80 * 1024 * 1024 });
+      mockedOssOperations.putFile.mockRejectedValueOnce(new Error('ResponseTimeoutError'));
+
+      await expect(createResource(mockContext, testFunction, initialState)).rejects.toThrow(
+        'ResponseTimeoutError',
+      );
+      expect(mockedFc3Operations.getFunction).not.toHaveBeenCalled();
+      expect(mockedFc3Operations.createFunction).not.toHaveBeenCalled();
+      expect(mockedStateManager.setResource).not.toHaveBeenCalled();
+    });
+
+    it.each(['getBucket', 'createBucket'] as const)(
+      'should protect request details when bootstrap %s fails',
+      async (operation) => {
+        mockedStatSync.mockReturnValue({ size: 80 * 1024 * 1024 });
+        mockedOssOperations[operation].mockRejectedValueOnce(
+          new Error('https://example.com/?Signature=secret'),
+        );
+
+        await expect(createResource(mockContext, testFunction, initialState)).rejects.toThrow(
+          /^Could not prepare OSS bucket si-bootstrap-artifacts-cn-hangzhou (?!.*secret)/,
+        );
+        expect(mockedOssOperations.putFile).not.toHaveBeenCalled();
+        expect(mockedFc3Operations.createFunction).not.toHaveBeenCalled();
+      },
+    );
+
     it('should skip OSS upload when package is within inline size limit', async () => {
-      mockedStatSync.mockReturnValue({ size: 50 * 1024 * 1024 });
+      mockedStatSync.mockReturnValue({ size: 70 * 1024 * 1024 });
       mockedFc3Operations.getFunction.mockResolvedValueOnce(mockFunctionInfo);
       mockedFc3Operations.createFunction.mockResolvedValue(undefined);
       const readyState = { ...initialState, _ready: true };
@@ -2183,9 +2215,11 @@ describe('Fc3Resource', () => {
 
       expect(mockedOssOperations.putFile).toHaveBeenCalledWith(
         'si-bootstrap-artifacts-cn-hangzhou',
-        expect.stringMatching(/^fc3-code\/test-function\/.*\.zip$/),
+        'fc3-code/test-function/mock-code-hash.zip',
         'test.zip',
+        { multipart: true },
       );
+      expect(mockedHashUtils.computeZipContentHash).toHaveBeenCalledTimes(1);
       expect(mockedFc3Operations.updateFunctionCode).toHaveBeenCalledWith(
         'test-function',
         'test.zip',
@@ -2194,6 +2228,18 @@ describe('Fc3Resource', () => {
           ossObjectName: expect.stringMatching(/^fc3-code\/test-function\/.*\.zip$/),
         }),
       );
+    });
+
+    it('should stop before updating FC3 or saving a new hash when multipart upload fails', async () => {
+      mockedStatSync.mockReturnValue({ size: 80 * 1024 * 1024 });
+      mockedOssOperations.putFile.mockRejectedValueOnce(new Error('Upload failed'));
+
+      await expect(updateResource(mockContext, testFunction, initialState)).rejects.toThrow(
+        'Upload failed',
+      );
+      expect(mockedFc3Operations.updateFunctionConfiguration).not.toHaveBeenCalled();
+      expect(mockedFc3Operations.updateFunctionCode).not.toHaveBeenCalled();
+      expect(mockedStateManager.setResource).not.toHaveBeenCalled();
     });
 
     it('should skip OSS upload during update when package is within inline size limit', async () => {

@@ -213,6 +213,21 @@ Declarative YAML with validation, planning and state management, following prove
 - **Partial failure recovery** — successfully deployed resources are saved even when others fail; retry to continue
 - **State locking** — automatic locking with `si force-unlock` for recovery; Bucket Store uses [best-effort coordination](docs/state-locking.md#known-issues-bucket-store-concurrency) and requires serialized writers
 
+### Large Alibaba Cloud FC3 code packages
+
+For ZIP files up to 70 MiB, `si deploy` sends code inline. Larger files go to the
+regional bootstrap bucket under `fc3-code/<function>/<content-hash>.zip`. The CLI
+streams one 4 MiB part at a time with a 120-second timeout per OSS request. It
+retries transient network errors, timeouts, throttling and temporary server
+failures up to three times per archive, waiting 0.5, 1 and 2 seconds. Each retry
+uses the last in-memory checkpoint so completed parts stay uploaded.
+
+FC3 receives the object location only after OSS confirms completion. On failure,
+the CLI attempts to abort the known upload. Grant `oss:PutObject` and
+`oss:AbortMultipartUpload` for these objects. If cleanup fails or the process
+is interrupted, check the bucket for unfinished uploads. Running `si deploy`
+again starts a fresh upload. State storage timeouts and locking are independent.
+
 ### Built for agents and scripts
 
 The CLI is designed to be driven by agents and shell scripts: logs always go to **stderr** while result data goes to **stdout**, so piping stdout into `jq` always yields a single parseable JSON document.
