@@ -523,6 +523,7 @@ const isRecoverableCreateError = (error: unknown): boolean => {
 const ensureOssCodeUpload = async (
   client: ReturnType<typeof createAliyunClient>,
   codePath: string,
+  codeHash: string,
   region: string,
   functionName: string,
 ): Promise<OssCodeLocation | undefined> => {
@@ -540,16 +541,19 @@ const ensureOssCodeUpload = async (
     }),
   );
 
-  const existingBucket = await client.oss.getBucket(bucketName);
-  if (!existingBucket) {
-    logger.info(lang.__('CREATING_BOOTSTRAP_BUCKET', { bucketName }));
-    await client.oss.createBucket({ bucketName });
+  try {
+    const existingBucket = await client.oss.getBucket(bucketName);
+    if (!existingBucket) {
+      logger.info(lang.__('CREATING_BOOTSTRAP_BUCKET', { bucketName }));
+      await client.oss.createBucket({ bucketName });
+    }
+  } catch {
+    throw new Error(lang.__('FC3_BOOTSTRAP_BUCKET_FAILED', { bucketName }));
   }
 
-  const codeHash = await computeZipContentHash(codePath);
   const ossObjectName = `fc3-code/${functionName}/${codeHash}.zip`;
 
-  await client.oss.putFile(bucketName, ossObjectName, codePath);
+  await client.oss.putFile(bucketName, ossObjectName, codePath, { multipart: true });
   logger.info(lang.__('UPLOADED_CODE_TO_OSS', { bucketName, objectName: ossObjectName }));
 
   return { ossBucketName: bucketName, ossObjectName };
@@ -1181,6 +1185,19 @@ export const createResource = async (
   const logicalId = `functions.${fn.key}`;
 
   const existingResourceState = getResource(state, logicalId);
+  const client = createAliyunClient(context);
+  const isTainted = existingResourceState?.status === 'tainted';
+  const existingFunctionOnRetry = isTainted ? await client.fc3.getFunction(fn.name) : null;
+
+  // Stage the archive before creating dependents. Only a request sent to FC3
+  // can be reconciled as a potentially successful create after a timeout.
+  const codePath = fn.code?.path;
+  const codeHash = codePath ? await computeZipContentHash(codePath) : null;
+  const ossCode =
+    !existingFunctionOnRetry && codePath && codeHash
+      ? await ensureOssCodeUpload(client, codePath, codeHash, context.region, fn.name)
+      : undefined;
+
   const existingDependentInstances = (existingResourceState?.instances ?? []).filter(
     (i) => (i as DependentInstance).type !== 'ALIYUN_FC3_FUNCTION',
   ) as Array<DependentInstance>;
@@ -1250,10 +1267,6 @@ export const createResource = async (
     };
   }
 
-  // Container-only functions have no code block — mirror the planner's null
-  // codeHash (PR #237); the image lives in customContainerConfig, no zip push.
-  const codePath = fn.code?.path;
-  const codeHash = codePath ? await computeZipContentHash(codePath) : null;
   const baseDefinition = extractFc3Definition(config, codeHash, fn);
   const definition = fn.iam ? { ...baseDefinition, iam: fn.iam } : baseDefinition;
 
@@ -1279,10 +1292,6 @@ export const createResource = async (
 
   let stateAfterDependents = setResource(stateWithSharedProject, logicalId, taintedResourceState);
 
-  const client = createAliyunClient(context);
-
-  const isTainted = existingResourceState?.status === 'tainted';
-  const existingFunctionOnRetry = isTainted ? await client.fc3.getFunction(fn.name) : null;
   if (existingFunctionOnRetry) {
     logger.info(
       lang.__('TAINTED_RECOVERY_SKIP_CREATE', { resourceType: 'Function', resourceName: fn.name }),
@@ -1291,9 +1300,6 @@ export const createResource = async (
 
   try {
     if (!existingFunctionOnRetry) {
-      const ossCode = codePath
-        ? await ensureOssCodeUpload(client, codePath, context.region, fn.name)
-        : undefined;
       await client.fc3.createFunction(config, codePath, ossCode);
     }
   } catch (error) {
@@ -1524,6 +1530,15 @@ export const updateResource = async (
   const hasNasResources = existingInstances.some((i) => i.type === 'ALIYUN_NAS_FILE_SYSTEM');
 
   const client = createAliyunClient(context);
+  const codePath = fn.code?.path;
+  const desiredCodeHash = codePath ? await computeZipContentHash(codePath) : null;
+  const codeChanged =
+    desiredCodeHash !== null && existingState?.definition?.codeHash !== desiredCodeHash;
+  const ossCode =
+    codeChanged && codePath
+      ? await ensureOssCodeUpload(client, codePath, desiredCodeHash, context.region, fn.name)
+      : undefined;
+
   const newDependentInstances: Array<DependentInstance> = [];
   let logConfig: { project: string; logstore: string } | undefined;
   let sharedProjectState: ResourceState | undefined;
@@ -1981,11 +1996,6 @@ export const updateResource = async (
     };
   }
 
-  const codePath = fn.code?.path;
-  const currentCodeHash = existingState?.definition?.codeHash as string | undefined;
-  const desiredCodeHash = codePath ? await computeZipContentHash(codePath) : null;
-  const codeChanged = codePath ? currentCodeHash !== desiredCodeHash : false;
-
   const existingConfig = existingState?.definition as ResourceAttributes | undefined;
   const desiredDefinition = extractFc3Definition(config, desiredCodeHash, fn);
 
@@ -2014,7 +2024,6 @@ export const updateResource = async (
   }
 
   if (codeChanged && codePath) {
-    const ossCode = await ensureOssCodeUpload(client, codePath, context.region, fn.name);
     await client.fc3.updateFunctionCode(fn.name, codePath, ossCode);
   }
 
@@ -2115,9 +2124,7 @@ export const updateResource = async (
     throw new Error(lang.__('REFRESH_STATE_FUNCTION', { name: fn.name }));
   }
 
-  const codeHash = codePath ? await computeZipContentHash(codePath) : null;
-  const baseDefinition = extractFc3Definition(config, codeHash, fn);
-  const definition = fn.iam ? { ...baseDefinition, iam: fn.iam } : baseDefinition;
+  const definition = fn.iam ? { ...desiredDefinition, iam: fn.iam } : desiredDefinition;
   const sid = buildSid('aliyun', 'fc3', context.stage, fn.name);
 
   const fcInstance = buildFc3InstanceFromProvider(functionInfo, sid);
