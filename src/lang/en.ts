@@ -1651,21 +1651,30 @@ export const en = {
     'Console line: {{values}}. Omitted, it is inferred from the API key line segment, the yml org, the active profile, or an interactive prompt',
   HELP_ROOT_EXAMPLES:
     'Typical workflow:\n  si login                                        authenticate, then the profile is stored locally\n  si diff -f serverlessinsight.yml -s prod        preview changes before deploying\n  si deploy -f serverlessinsight.yml -s prod      deploy the stack\n  si show                                         inspect what is deployed\n  si destroy                                      tear the stack down\n\nSaaS state commands use Console credentials: run si login once, or pass --si-api-key where the command supports it. Run si <command> --help for the full option list.',
-  // ── si config (epic #53 P1) ──
+  // ── si config ──
   CMD_CONFIG_DESC: 'manage config sets and secrets in SI SaaS',
   CMD_CONFIG_LIST_DESC: 'List config sets for the yaml app',
-  CMD_CONFIG_SET_DESC:
-    'Create or update a config item (value via hidden prompt or --stdin; never --value)',
-  CMD_CONFIG_VERSIONS_DESC: 'List versions of a config set',
-  CMD_CONFIG_RELEASE_DESC: 'Move the latest tag to a version (release; a lower version = rollback)',
-  CMD_CONFIG_TAG_DESC: 'Attach a named tag to a version',
-  CMD_CONFIG_DELETE_DESC: 'Remove a config item from the latest version',
+  CMD_CONFIG_SHOW_DESC: 'Show active and inherited values and the masked draft diff',
+  CMD_CONFIG_SET_DESC: 'Set one draft item using a hidden prompt or --stdin',
+  CMD_CONFIG_VERSIONS_DESC: 'List released versions and identify the active version',
+  CMD_CONFIG_RELEASE_DESC: 'Release the complete draft as a new active version',
+  CMD_CONFIG_ROLLBACK_DESC: 'Activate an existing version of this set',
+  CMD_CONFIG_DISCARD_DESC: 'Discard the complete draft without changing active values',
+  CMD_CONFIG_DELETE_DESC: 'Delete an override from the draft',
   OPT_CONFIG_TYPE: 'Item type: string | number | boolean | json | yaml | text | secret',
   OPT_CONFIG_SCOPE: 'Target config set scope: org | app | service | stage',
   OPT_CONFIG_DESCRIPTION: 'Optional description for the config item',
   OPT_CONFIG_STDIN: 'Read the value from stdin instead of the hidden prompt',
   OPT_CONFIG_VERSION: 'Target version number',
-  OPT_CONFIG_TAG: 'Tag name to attach',
+  OPT_CONFIG_REVISION: 'Require the revision displayed by show',
+  CONFIG_DRAFT: 'Draft',
+  CONFIG_ACTIVE: 'Active',
+  CONFIG_UNRELEASED: 'Unreleased',
+  CONFIG_SCOPE_CONFLICT: 'Use --stage for a stage set. Omit it for org, app and service scopes.',
+  CONFIG_SET_NAME_REQUIRED: 'Specify a single config set name, for example db.',
+  CONFIG_LEGACY_COMMAND:
+    'Use si config release <name> for a draft or si config rollback <name> --to N for an existing version.',
+  CONFIG_REVIEW_AGAIN: 'The revision changed or is unavailable. Run si config show again.',
   CONFIG_SET_VALUE_PROMPT: 'Value (hidden input): ',
   CONFIG_SET_STDIN_NOT_TTY:
     'Cannot prompt for hidden input on a non-interactive terminal — pass --stdin to pipe the value',
@@ -1681,18 +1690,17 @@ export const en = {
   CONFIG_SET_NO_SERVICE:
     'Config sets need a service context: app "{{app}}" / service "{{service}}" not found in SI SaaS',
   CONFIG_SET_NOT_FOUND: 'Config set "{{name}}" not found',
-  CONFIG_SET_MERGED: 'Config item "{{ref}}" merged into the latest version of "{{name}}"',
-  CONFIG_SET_CREATED: 'Config set "{{name}}" created (scope: {{scope}}) with the item',
+  CONFIG_SET_MERGED: 'Saved {{ref}} to the draft of {{name}}',
+  CONFIG_SET_CREATED: 'Created a draft for {{name}} [{{scope}}]',
   CONFIG_LIST_NO_APP:
     'App "{{app}}" does not exist in SI SaaS yet — deploy once or create it in the Console first',
   CONFIG_LIST_EMPTY: 'No config sets found for this app',
-  CONFIG_LIST_ROW: '{{name}}  [{{scope}}]  stage={{stage}}  updated={{updated}}',
-  CONFIG_VERSIONS_ROW: 'v{{version}}  tags=[{{tags}}]  items={{items}}',
-  CONFIG_RELEASE_ALREADY_LATEST:
-    'Set "{{name}}" is already released at v{{version}} — pass --version to roll back',
-  CONFIG_RELEASED: 'Set "{{name}}" released: latest now points to v{{version}}',
-  CONFIG_TAGGED: 'Set "{{name}}": tag "{{tag}}" attached to v{{version}}',
-  CONFIG_KEY_DELETED: 'Config item "{{ref}}" removed from the latest version',
+  CONFIG_LIST_ROW: '{{name}}  active={{active}}  revision={{revision}}  {{draft}}',
+  CONFIG_VERSIONS_ROW: 'v{{version}}  {{active}}  items={{items}}  {{when}}  {{by}}  {{summary}}',
+  CONFIG_RELEASED:
+    '{{name}}  {{from}} → {{to}}. The SDK updates on its next successful refresh. Redeploy to update injected values.',
+  CONFIG_DISCARDED: 'Discarded the draft of {{name}}',
+  CONFIG_KEY_DELETED: 'Removed {{ref}} from the draft of {{name}}',
   CONFIG_RESOLVE_REQUIRES_SAAS:
     'This yaml uses ${config_sets.*} references — deploy-time resolution requires the SI SaaS state backend (type: SAAS) and credentials',
   CONFIG_RESOLVING_REFS: 'Resolving {{count}} config-set reference(s) from SI SaaS…',

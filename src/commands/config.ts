@@ -8,7 +8,7 @@ import { normalizeScope } from '../common/stateScope';
 import { createConfigClient, resolveTargetIds, type ConfigClient } from '../common/configClient';
 
 /**
- * `si config` command group (epic #53 P1) — reads/writes config sets in SI
+ * `si config` command group — reads/writes config sets in SI
  * SaaS. Plaintexts are write-only from the CLI: values enter through a hidden
  * prompt or `--stdin`, and existing secret values stay server-side (per-key
  * merges happen server-side), so viewing plaintexts stays a Console action.
@@ -18,6 +18,7 @@ type ConfigCommandOptions = {
   location?: string;
   stage?: string;
   scope?: string;
+  ifRevision?: string;
   region?: string;
   provider?: string;
   siApiKey?: string;
@@ -50,7 +51,7 @@ const parseNameAndKey = (nameAndKey: string): { setName: string; itemKey: string
 };
 
 const parsePositiveVersion = (version: number): number => {
-  if (!Number.isInteger(version) || version < 1) {
+  if (!Number.isSafeInteger(version) || version < 1) {
     throw new Error(lang.__('CONFIG_VERSION_INVALID', { version: String(version) }));
   }
   return version;
@@ -93,7 +94,7 @@ const promptHiddenValue = async (): Promise<string> => {
   if (!process.stdin.isTTY) {
     throw new Error(lang.__('CONFIG_SET_STDIN_NOT_TTY'));
   }
-  // Hidden input without writing the value to shell history (issue #53 P1 —
+  // Hidden input without writing the value to shell history (
   // `--value` is deliberately unsupported). Write the prompt BEFORE installing
   // `_writeToOutput` suppression so the user actually sees the prompt while
   // typed characters stay off the terminal.
@@ -126,7 +127,9 @@ const readStdinValue = async (): Promise<string> => {
   for await (const chunk of process.stdin) {
     chunks.push(chunk as Buffer);
   }
-  return Buffer.concat(chunks).toString('utf-8').trimEnd();
+  return Buffer.concat(chunks)
+    .toString('utf-8')
+    .replace(/\r?\n$/, '');
 };
 
 const clientFor = async (
@@ -145,293 +148,255 @@ type ConfigSetRecord = {
   id: string;
   name: string;
   scope: string;
-  appId?: string | null;
   serviceId?: string | null;
   stage: string | null;
-  updatedAt?: string;
+  revision: number;
+  currentVersion: number;
+  hasDraft: boolean;
 };
-
-type ConfigSetDetail = {
+type Item = { key: string; type: string; value: string; description?: string };
+type Detail = {
   configSet: ConfigSetRecord;
   versions: Array<{
     versionNumber: number;
-    tags: string[];
-    items: Array<{ key: string; value: string; type: string; description?: string }>;
+    items: Item[];
+    createdBy: string;
+    createdAt: string;
+    changeSummary?: string;
   }>;
+  draft: null | {
+    items: Item[];
+    changes: Array<{ key: string; action: 'added' | 'modified' | 'deleted' }>;
+  };
+  inherited: Array<Item & { source: { scope: string; versionNumber: number } }>;
 };
 
-const matchesService = (set: ConfigSetRecord, serviceId: string | null): boolean =>
-  !set.serviceId || !serviceId || set.serviceId === serviceId;
+const setLabel = (set: ConfigSetRecord) =>
+  `${set.name} [${set.scope}${set.stage ? '/' + set.stage : ''}]`;
+const active = (version: number) => (version ? `v${version}` : lang.__('CONFIG_UNRELEASED'));
+const pathFor = (set: ConfigSetRecord) => `/api/v1/config-sets/${set.id}`;
+const header = (set: ConfigSetRecord) =>
+  lang.__('CONFIG_LIST_ROW', {
+    name: setLabel(set),
+    active: active(set.currentVersion),
+    revision: String(set.revision),
+    draft: set.hasDraft ? lang.__('CONFIG_DRAFT') : '-',
+  });
 
-const findTargetConfigSet = (
-  sets: ConfigSetRecord[],
-  name: string,
-  target: { scope?: string; serviceId: string | null; stage?: string; mode: 'set' | 'lookup' },
-): ConfigSetRecord | undefined => {
-  const explicitScope = normalizeScopeFlag(target.scope);
-  const byName = sets.filter((set) => set.name === name);
-  if (byName.length === 0) return undefined;
-
-  let candidates: ConfigSetRecord[];
-  if (explicitScope) {
-    candidates = byName.filter((set) => {
-      if (set.scope !== explicitScope) return false;
-      if (explicitScope === 'service') return matchesService(set, target.serviceId);
-      if (explicitScope === 'stage') {
-        return (
-          matchesService(set, target.serviceId) && (!target.stage || set.stage === target.stage)
-        );
-      }
-      return true;
-    });
-  } else if (target.stage) {
-    candidates = byName.filter(
-      (set) =>
-        set.scope === 'stage' &&
-        matchesService(set, target.serviceId) &&
-        set.stage === target.stage,
-    );
-  } else if (target.mode === 'set') {
-    candidates = byName.filter(
-      (set) => set.scope === 'service' && matchesService(set, target.serviceId),
-    );
-  } else {
-    candidates = byName.filter(
-      (set) => set.scope === 'org' || set.scope === 'app' || matchesService(set, target.serviceId),
-    );
-  }
-
-  if (candidates.length > 1) {
-    throw new Error(
-      lang.__('CONFIG_SET_AMBIGUOUS', {
-        name,
-        matches: candidates
-          .map((set) => (set.stage ? `${set.scope}:${set.stage}` : set.scope))
-          .join(', '),
-      }),
-    );
-  }
-  return candidates[0];
+const catalog = async (options: ConfigCommandOptions) => {
+  const { rawIac, scope } = await yamlScope(options);
+  const config = await clientFor(options, rawIac.org);
+  const { appId, serviceId } = await resolveTargetIds(config, scope);
+  const sets = appId
+    ? await config.client.get<ConfigSetRecord[]>(`/api/v1/config-sets?appId=${appId}`)
+    : [];
+  return { appId, serviceId, scope, sets, client: config.client };
 };
 
 export const configList = async (options: ConfigCommandOptions): Promise<void> => {
-  const { rawIac, scope } = await yamlScope(options);
-  const configClient = await clientFor(options, rawIac.org);
-  const { appId } = await resolveTargetIds(configClient, scope);
-  if (!appId) {
-    logger.info(lang.__('CONFIG_LIST_NO_APP', { app: scope.app }));
-    return;
-  }
-  const sets = await configClient.client.get<ConfigSetRecord[]>(
-    `/api/v1/config-sets?appId=${appId}`,
+  const { appId, serviceId, scope, sets } = await catalog(options);
+  if (!appId) return void logger.info(lang.__('CONFIG_LIST_NO_APP', { app: scope.app }));
+  const visible = sets.filter(
+    (s) =>
+      (!s.serviceId || s.serviceId === serviceId) &&
+      (!options.stage || !s.stage || s.stage === options.stage),
   );
-  if (sets.length === 0) {
-    logger.info(lang.__('CONFIG_LIST_EMPTY'));
-    return;
+  if (!visible.length) return void logger.info(lang.__('CONFIG_LIST_EMPTY'));
+  visible.forEach((set) => logger.info(header(set)));
+};
+
+const resolveSet = async (name: string, options: ConfigCommandOptions) => {
+  if (!name.trim() || name.includes('.')) throw new Error(lang.__('CONFIG_SET_NAME_REQUIRED'));
+  const explicit = normalizeScopeFlag(options.scope);
+  if (
+    (explicit === 'stage' && !options.stage) ||
+    (options.stage && explicit && explicit !== 'stage')
+  ) {
+    throw new Error(lang.__('CONFIG_SCOPE_CONFLICT'));
   }
-  for (const set of sets) {
-    logger.info(
-      lang.__('CONFIG_LIST_ROW', {
-        name: set.name,
-        scope: set.scope,
-        stage: set.stage ?? '-',
-        updated: set.updatedAt ?? '-',
-      }),
+  const { appId, serviceId, scope, sets, client } = await catalog(options);
+  if (!appId) throw new Error(lang.__('CONFIG_LIST_NO_APP', { app: scope.app }));
+  const kind = explicit ?? (options.stage ? 'stage' : 'service');
+  if ((kind === 'service' || kind === 'stage') && !serviceId) {
+    throw new Error(lang.__('CONFIG_SET_NO_SERVICE', { app: scope.app, service: scope.service }));
+  }
+  const named = sets.filter((s) => s.name === name && (!s.serviceId || s.serviceId === serviceId));
+  const candidates = named.filter(
+    (s) => s.scope === kind && (kind !== 'stage' || s.stage === options.stage),
+  );
+  if (
+    (!explicit && !options.stage && named.length && (named.length > 1 || !candidates.length)) ||
+    candidates.length > 1
+  ) {
+    throw new Error(
+      lang.__('CONFIG_SET_AMBIGUOUS', { name, matches: named.map(setLabel).join(', ') }),
     );
   }
+  const set = candidates[0];
+  if (
+    set &&
+    (!Number.isInteger(set.revision) ||
+      (options.ifRevision !== undefined && String(set.revision) !== String(options.ifRevision)))
+  ) {
+    throw new Error(lang.__('CONFIG_REVIEW_AGAIN'));
+  }
+  return { set, client, kind, appId, serviceId };
+};
+
+const existing = async (name: string, options: ConfigCommandOptions) => {
+  const { set, client } = await resolveSet(name, options);
+  if (!set) throw new Error(lang.__('CONFIG_SET_NOT_FOUND', { name }));
+  return { set, client };
 };
 
 export const configSet = async (
-  nameAndKey: string,
+  ref: string,
   options: ConfigCommandOptions & { type?: string; stdin?: boolean; description?: string },
 ): Promise<void> => {
-  const { setName, itemKey } = parseNameAndKey(nameAndKey);
-  const type = (options.type ?? 'string').toLowerCase();
-  if (!VALID_CONFIG_TYPES.has(type)) {
+  const { setName, itemKey } = parseNameAndKey(ref);
+  const type = options.type?.toLowerCase();
+  if (type !== undefined && !VALID_CONFIG_TYPES.has(type))
     throw new Error(lang.__('CONFIG_SET_INVALID_TYPE', { type }));
-  }
-  const explicitScope = normalizeScopeFlag(options.scope);
-
-  const { rawIac, scope } = await yamlScope(options);
-  const configClient = await clientFor(options, rawIac.org);
-  const { appId, serviceId } = await resolveTargetIds(configClient, scope);
-  if (!appId) throw new Error(lang.__('CONFIG_LIST_NO_APP', { app: scope.app }));
-
+  normalizeScopeFlag(options.scope);
+  if (!options.stdin && !process.stdin.isTTY) throw new Error(lang.__('CONFIG_SET_STDIN_NOT_TTY'));
+  const { set, client, kind, appId, serviceId } = await resolveSet(setName, options);
+  if (!set && options.ifRevision !== undefined) throw new Error(lang.__('CONFIG_REVIEW_AGAIN'));
   const value = options.stdin ? await readStdinValue() : await promptHiddenValue();
   if (!value) throw new Error(lang.__('CONFIG_SET_VALUE_EMPTY'));
-
-  const existing = await configClient.client.get<ConfigSetRecord[]>(
-    `/api/v1/config-sets?appId=${appId}`,
-  );
-  const target = findTargetConfigSet(existing, setName, {
-    scope: explicitScope,
-    serviceId,
-    stage: options.stage,
-    mode: 'set',
-  });
-
-  const itemPayload = {
+  const item = {
     key: itemKey,
     value,
-    type,
-    ...(options.description ? { description: options.description } : {}),
+    ...(options.description !== undefined ? { description: options.description } : {}),
   };
-
-  if (target) {
-    await configClient.client.put(`/api/v1/config-sets/${target.id}`, {
-      items: [itemPayload],
-      mergeWithLatest: true,
-      changeSummary: `si config set ${nameAndKey}`,
+  if (set) {
+    await client.put(`${pathFor(set)}/draft`, {
+      revision: set.revision,
+      items: [{ ...item, ...(type ? { type } : {}) }],
     });
-    logger.info(lang.__('CONFIG_SET_MERGED', { ref: nameAndKey, name: setName }));
+    logger.info(lang.__('CONFIG_SET_MERGED', { ref, name: setLabel(set) }));
     return;
   }
+  await client.post('/api/v1/config-sets/drafts', {
+    name: setName,
+    scope: kind,
+    app_id: appId,
+    ...(kind === 'service' || kind === 'stage' ? { service_id: serviceId } : {}),
+    ...(options.stage ? { stage: options.stage } : {}),
+    items: [{ ...item, type: type ?? 'string' }],
+  });
+  logger.info(lang.__('CONFIG_SET_CREATED', { name: setName, scope: options.stage ?? kind }));
+};
 
-  // Fresh set: explicit --scope takes precedence, otherwise --stage selects
-  // stage scope and bare `si config set` creates service scope.
-  const scopeKind = explicitScope ?? (options.stage ? 'stage' : 'service');
-  if ((scopeKind === 'service' || scopeKind === 'stage') && !serviceId) {
-    throw new Error(lang.__('CONFIG_SET_NO_SERVICE', { app: scope.app, service: scope.service }));
-  }
-  const created = await configClient.client.post<{ id: string; name: string }>(
-    '/api/v1/config-sets',
-    {
-      name: setName,
-      scope: scopeKind,
-      appId,
-      ...(scopeKind === 'service' || scopeKind === 'stage' ? { serviceId } : {}),
-      ...(scopeKind === 'stage' ? { stage: options.stage ?? scope.stage } : {}),
-      items: [itemPayload],
-      changeSummary: 'si config set (initial)',
-    },
-  );
-  logger.info(lang.__('CONFIG_SET_CREATED', { name: created.name, scope: scopeKind }));
+export const configDelete = async (ref: string, options: ConfigCommandOptions): Promise<void> => {
+  const { setName, itemKey } = parseNameAndKey(ref);
+  const { set, client } = await existing(setName, options);
+  await client.put(`${pathFor(set)}/draft`, { revision: set.revision, remove_keys: [itemKey] });
+  logger.info(lang.__('CONFIG_KEY_DELETED', { ref, name: setLabel(set) }));
+};
+
+const detailOf = async (name: string, options: ConfigCommandOptions) => {
+  const { set, client } = await existing(name, options);
+  const detail = await client.get<Detail>(pathFor(set));
+  if (detail.configSet.revision !== set.revision) throw new Error(lang.__('CONFIG_REVIEW_AGAIN'));
+  return detail;
 };
 
 export const configVersions = async (
   name: string,
   options: ConfigCommandOptions,
 ): Promise<void> => {
-  const { rawIac, scope } = await yamlScope(options);
-  const configClient = await clientFor(options, rawIac.org);
-  const { appId, serviceId } = await resolveTargetIds(configClient, scope);
-  if (!appId) throw new Error(lang.__('CONFIG_LIST_NO_APP', { app: scope.app }));
-  const sets = await configClient.client.get<ConfigSetRecord[]>(
-    `/api/v1/config-sets?appId=${appId}`,
-  );
-  const target = findTargetConfigSet(sets, name, {
-    scope: options.scope,
-    serviceId,
-    stage: options.stage,
-    mode: 'lookup',
-  });
-  if (!target) throw new Error(lang.__('CONFIG_SET_NOT_FOUND', { name }));
-
-  const detail = await configClient.client.get<ConfigSetDetail>(`/api/v1/config-sets/${target.id}`);
-  for (const version of detail.versions) {
+  const { configSet, versions } = await detailOf(name, options);
+  if (!versions.length) logger.info(header(configSet));
+  versions.forEach((v) =>
     logger.info(
       lang.__('CONFIG_VERSIONS_ROW', {
-        version: String(version.versionNumber),
-        tags: version.tags?.join(', ') ?? '-',
-        items: String(version.items?.length ?? 0),
+        version: String(v.versionNumber),
+        active: v.versionNumber === configSet.currentVersion ? lang.__('CONFIG_ACTIVE') : '',
+        items: String(v.items.length),
+        when: v.createdAt,
+        by: v.createdBy ?? '-',
+        summary: v.changeSummary ?? '',
       }),
+    ),
+  );
+};
+
+const display = (item?: Item) =>
+  !item ? '—' : item.type === 'secret' ? '********' : JSON.stringify(item.value);
+
+export const configShow = async (name: string, options: ConfigCommandOptions): Promise<void> => {
+  const { configSet, versions, draft, inherited } = await detailOf(name, options);
+  const current = versions.find((v) => v.versionNumber === configSet.currentVersion)?.items ?? [];
+  const local = new Map(current.map((i) => [i.key, i]));
+  const parents = new Map(inherited.map((i) => [i.key.slice(name.length + 1), i]));
+  logger.info(header(configSet));
+  const source = (key: string) => {
+    const parent = parents.get(key);
+    return parent
+      ? `${display(parent)} [${parent.source.scope} v${parent.source.versionNumber}]`
+      : '—';
+  };
+  new Set([...local.keys(), ...parents.keys()]).forEach((key) => {
+    const value = local.has(key)
+      ? `${display(local.get(key))} [${configSet.scope} v${configSet.currentVersion}]`
+      : source(key);
+    logger.info(`  ${key}  ${value}`);
+  });
+  if (!draft) return;
+  logger.info(lang.__('CONFIG_DRAFT'));
+  const labels = { added: '+', modified: '~', deleted: '-' };
+  draft.changes.forEach(({ key, action }) => {
+    const next = draft.items.find((i) => i.key === key);
+    const previous = local.get(key);
+    const metadata = (i: Item) => [i.type, i.description].filter(Boolean).join(' · ');
+    const details =
+      previous && next && metadata(previous) !== metadata(next)
+        ? ` [${metadata(previous)} → ${metadata(next)}]`
+        : '';
+    logger.info(
+      `  ${labels[action]} ${key}  ${local.has(key) ? display(local.get(key)) : source(key)} → ${next ? display(next) : source(key)}${details}`,
     );
-  }
+  });
 };
 
-export const configRelease = async (
+const activate = async (name: string, options: ConfigCommandOptions, to?: number) => {
+  const { set, client } = await existing(name, options);
+  const action = to === undefined ? 'release' : 'rollback';
+  const result = await client.post<{ currentVersion: number; previousVersion: number }>(
+    `${pathFor(set)}/${action}`,
+    {
+      revision: set.revision,
+      ...(to === undefined ? {} : { to }),
+    },
+  );
+  logger.info(
+    lang.__('CONFIG_RELEASED', {
+      name: setLabel(set),
+      from: active(result.previousVersion),
+      to: active(result.currentVersion),
+    }),
+  );
+};
+export const configRelease = async (name: string, options: ConfigCommandOptions) =>
+  activate(name, options);
+export const configRollback = async (
   name: string,
-  options: ConfigCommandOptions & { version?: number },
-): Promise<void> => {
-  const requestedVersion =
-    options.version !== undefined ? parsePositiveVersion(options.version) : undefined;
-  const { rawIac, scope } = await yamlScope(options);
-  const configClient = await clientFor(options, rawIac.org);
-  const { appId, serviceId } = await resolveTargetIds(configClient, scope);
-  if (!appId) throw new Error(lang.__('CONFIG_LIST_NO_APP', { app: scope.app }));
-  const sets = await configClient.client.get<ConfigSetRecord[]>(
-    `/api/v1/config-sets?appId=${appId}`,
-  );
-  const target = findTargetConfigSet(sets, name, {
-    scope: options.scope,
-    serviceId,
-    stage: options.stage,
-    mode: 'lookup',
-  });
-  if (!target) throw new Error(lang.__('CONFIG_SET_NOT_FOUND', { name }));
-
-  const detail = await configClient.client.get<ConfigSetDetail>(`/api/v1/config-sets/${target.id}`);
-  const latest = detail.versions.find((version) => version.tags?.includes('latest'));
-  const targetVersion = requestedVersion ?? latest?.versionNumber;
-  if (!targetVersion) throw new Error(lang.__('CONFIG_SET_NOT_FOUND', { name }));
-  if (requestedVersion === undefined) {
-    logger.warn(lang.__('CONFIG_RELEASE_ALREADY_LATEST', { name, version: String(targetVersion) }));
-    return;
-  }
-  // Moving the `latest` tag IS the release/rollback (issue #53 P1) — the next
-  // resolve/runtime fetch picks it up without redeploying.
-  await configClient.client.post(`/api/v1/config-sets/${target.id}/tag`, {
-    versionNumber: targetVersion,
-    tag: 'latest',
-  });
-  logger.info(lang.__('CONFIG_RELEASED', { name, version: String(targetVersion) }));
+  options: ConfigCommandOptions & { to: number },
+) => activate(name, options, parsePositiveVersion(options.to));
+export const configDiscard = async (name: string, options: ConfigCommandOptions): Promise<void> => {
+  const { set, client } = await existing(name, options);
+  await client.post(`${pathFor(set)}/discard`, { revision: set.revision });
+  logger.info(lang.__('CONFIG_DISCARDED', { name: setLabel(set) }));
 };
 
-export const configTag = async (
-  name: string,
-  options: ConfigCommandOptions & { version: number; tag: string },
-): Promise<void> => {
-  const targetVersion = parsePositiveVersion(options.version);
-  const { rawIac, scope } = await yamlScope(options);
-  const configClient = await clientFor(options, rawIac.org);
-  const { appId, serviceId } = await resolveTargetIds(configClient, scope);
-  if (!appId) throw new Error(lang.__('CONFIG_LIST_NO_APP', { app: scope.app }));
-  const sets = await configClient.client.get<ConfigSetRecord[]>(
-    `/api/v1/config-sets?appId=${appId}`,
-  );
-  const target = findTargetConfigSet(sets, name, {
-    scope: options.scope,
-    serviceId,
-    stage: options.stage,
-    mode: 'lookup',
-  });
-  if (!target) throw new Error(lang.__('CONFIG_SET_NOT_FOUND', { name }));
-  await configClient.client.post(`/api/v1/config-sets/${target.id}/tag`, {
-    versionNumber: targetVersion,
-    tag: options.tag,
-  });
-  logger.info(lang.__('CONFIG_TAGGED', { name, version: String(targetVersion), tag: options.tag }));
+const snapshotPath = (projectDir: string) =>
+  path.join(projectDir, '.serverlessinsight', 'local-config.json');
+
+export const clearLocalConfigSnapshot = (projectDir = process.cwd()): void => {
+  fs.rmSync(snapshotPath(projectDir), { force: true });
 };
 
-export const configDelete = async (
-  nameAndKey: string,
-  options: ConfigCommandOptions,
-): Promise<void> => {
-  const { setName, itemKey } = parseNameAndKey(nameAndKey);
-  const { rawIac, scope } = await yamlScope(options);
-  const configClient = await clientFor(options, rawIac.org);
-  const { appId, serviceId } = await resolveTargetIds(configClient, scope);
-  if (!appId) throw new Error(lang.__('CONFIG_LIST_NO_APP', { app: scope.app }));
-  const sets = await configClient.client.get<ConfigSetRecord[]>(
-    `/api/v1/config-sets?appId=${appId}`,
-  );
-  const target = findTargetConfigSet(sets, setName, {
-    scope: options.scope,
-    serviceId,
-    stage: options.stage,
-    mode: 'lookup',
-  });
-  if (!target) throw new Error(lang.__('CONFIG_SET_NOT_FOUND', { name: setName }));
-  await configClient.client.put(`/api/v1/config-sets/${target.id}`, {
-    items: [],
-    mergeWithLatest: true,
-    removeKeys: [itemKey],
-    changeSummary: `si config delete ${nameAndKey}`,
-  });
-  logger.info(lang.__('CONFIG_KEY_DELETED', { ref: nameAndKey }));
-};
-
-/** `si local` companion (epic #53 P2): write the merged snapshot the runtime
+/** `si local` companion: write the merged snapshot the runtime
  * SDK reads in local mode. Owner-only permissions (0600) because decrypted
  * secrets may be included in the snapshot. */
 export const writeLocalConfigSnapshot = async (
@@ -442,10 +407,17 @@ export const writeLocalConfigSnapshot = async (
   },
   projectDir = process.cwd(),
 ): Promise<string> => {
-  const dir = path.join(projectDir, '.serverlessinsight');
+  const file = snapshotPath(projectDir);
+  const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, 'local-config.json');
-  fs.writeFileSync(file, JSON.stringify(snapshot, null, 2), { mode: 0o600 });
-  fs.chmodSync(file, 0o600);
+  // Only expose a complete, owner-readable file, even when rewriting an older file.
+  const temp = fs.mkdtempSync(path.join(dir, '.local-config-'));
+  try {
+    const staged = path.join(temp, 'snapshot');
+    fs.writeFileSync(staged, JSON.stringify(snapshot, null, 2), { mode: 0o600 });
+    fs.renameSync(staged, file);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
   return file;
 };
