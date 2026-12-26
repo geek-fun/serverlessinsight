@@ -26,6 +26,7 @@ const mockedEndConfigSession = jest.fn();
 const mockedSetAppliedConfigMeta = jest.fn();
 const mockedResolveConfigRefsViaSaas = jest.fn();
 const mockedWriteLocalConfigSnapshot = jest.fn();
+const mockedClearLocalConfigSnapshot = jest.fn();
 
 jest.mock('../../../src/common/configSession', () => ({
   collectConfigRefs: () => mockedCollectConfigRefs(),
@@ -41,6 +42,7 @@ jest.mock('../../../src/common/configClient', () => ({
 }));
 
 jest.mock('../../../src/commands/config', () => ({
+  clearLocalConfigSnapshot: () => mockedClearLocalConfigSnapshot(),
   writeLocalConfigSnapshot: (snapshot: {
     stage: string;
     snapshotVersion: number;
@@ -123,7 +125,7 @@ it('forwards strict-prefix mode into the local stack options', async () => {
   );
 });
 
-describe('si local config-set resolution (epic #53 P1/P2)', () => {
+describe('si local config-set resolution', () => {
   afterEach(() => {
     jest.clearAllMocks();
   });
@@ -235,6 +237,7 @@ describe('si local config-set resolution (epic #53 P1/P2)', () => {
     expect(mockLoggerInfo).toHaveBeenCalledWith(
       expect.stringContaining('snapshot file was not written'),
     );
+    expect(mockedClearLocalConfigSnapshot).toHaveBeenCalled();
     expect(mockedWriteLocalConfigSnapshot).not.toHaveBeenCalled();
     expect(startLocalStack).toHaveBeenCalled();
   });

@@ -18,7 +18,9 @@ import {
   configSet,
   configVersions,
   configRelease,
-  configTag,
+  configDiscard,
+  configRollback,
+  configShow,
   configDelete,
 } from './config';
 import { runDiffCommand } from './plan';
@@ -430,192 +432,73 @@ program
     ),
   );
 
-// ── si config (epic #53 P1) ──
+// ── si config ──
 const configCmd = program.command('config').description(lang.__('CMD_CONFIG_DESC'));
 
-configCmd
-  .command('list')
-  .description(lang.__('CMD_CONFIG_LIST_DESC'))
-  .option('-f, --file <path>', FILE_OPTION_TEXT)
-  .option('-s, --stage <stage>', lang.__('OPT_STAGE'))
-  .option('-r, --region <region>', lang.__('OPT_REGION'))
-  .option('-v, --provider <provider>', PROVIDER_OPTION_TEXT)
-  .option('--si-api-key <key>', lang.__('OPT_SI_API_KEY'))
-  .option('--org <slug>', lang.__('OPT_ORG'))
-  .option('--line <line>', LINE_OPTION_TEXT)
-  .action(
-    actionWrapper('config list', async ({ file, stage, region, provider, siApiKey, org, line }) => {
-      await configList({
-        location: file,
-        stage,
-        region,
-        provider,
-        siApiKey,
-        org,
-        line,
-      });
-    }),
-  );
+const configCommand = (spec: string, description: string) => {
+  const command = configCmd
+    .command(spec)
+    .description(description)
+    .allowExcessArguments(false)
+    .option('-f, --file <path>', FILE_OPTION_TEXT)
+    .option('-s, --stage <stage>', lang.__('OPT_STAGE'))
+    .option('-r, --region <region>', lang.__('OPT_REGION'))
+    .option('-v, --provider <provider>', PROVIDER_OPTION_TEXT)
+    .option('--si-api-key <key>', lang.__('OPT_SI_API_KEY'))
+    .option('--org <slug>', lang.__('OPT_ORG'))
+    .option('--line <line>', LINE_OPTION_TEXT);
+  if (spec !== 'list') command.option('--scope <scope>', lang.__('OPT_CONFIG_SCOPE'));
+  return command;
+};
+const configWrite = (spec: string, description: string) =>
+  configCommand(spec, description).option('--if-revision <number>', lang.__('OPT_CONFIG_REVISION'));
 
-configCmd
-  .command('set <name.key>')
-  .description(lang.__('CMD_CONFIG_SET_DESC'))
-  .option('-f, --file <path>', FILE_OPTION_TEXT)
-  .option('-s, --stage <stage>', lang.__('OPT_STAGE'))
-  .option('--scope <scope>', lang.__('OPT_CONFIG_SCOPE'))
-  .option('-r, --region <region>', lang.__('OPT_REGION'))
-  .option('-v, --provider <provider>', PROVIDER_OPTION_TEXT)
-  .option('-t, --type <type>', lang.__('OPT_CONFIG_TYPE'), 'string')
+configCommand('list', lang.__('CMD_CONFIG_LIST_DESC')).action(
+  actionWrapper('config list', async ({ file, ...opts }) =>
+    configList({ ...opts, location: file }),
+  ),
+);
+configCommand('show <name>', lang.__('CMD_CONFIG_SHOW_DESC')).action(
+  actionWrapper('config show', async (name, { file, ...opts }) =>
+    configShow(name, { ...opts, location: file }),
+  ),
+);
+configWrite('set <name.key>', lang.__('CMD_CONFIG_SET_DESC'))
+  .option('-t, --type <type>', lang.__('OPT_CONFIG_TYPE'))
   .option('--description <description>', lang.__('OPT_CONFIG_DESCRIPTION'))
   .option('--stdin', lang.__('OPT_CONFIG_STDIN'), false)
-  .option('--si-api-key <key>', lang.__('OPT_SI_API_KEY'))
-  .option('--org <slug>', lang.__('OPT_ORG'))
-  .option('--line <line>', LINE_OPTION_TEXT)
   .action(
-    actionWrapper(
-      'config set',
-      async (
-        ref,
-        { file, stage, scope, region, provider, type, description, stdin, siApiKey, org, line },
-      ) => {
-        await configSet(ref, {
-          location: file,
-          stage,
-          scope,
-          region,
-          provider,
-          type,
-          description,
-          stdin: !!stdin,
-          siApiKey,
-          org,
-          line,
-        });
-      },
+    actionWrapper('config set', async (ref, { file, ...opts }) =>
+      configSet(ref, { ...opts, location: file }),
     ),
   );
-
-configCmd
-  .command('versions <name>')
-  .description(lang.__('CMD_CONFIG_VERSIONS_DESC'))
-  .option('-f, --file <path>', FILE_OPTION_TEXT)
-  .option('-s, --stage <stage>', lang.__('OPT_STAGE'))
-  .option('--scope <scope>', lang.__('OPT_CONFIG_SCOPE'))
-  .option('-r, --region <region>', lang.__('OPT_REGION'))
-  .option('-v, --provider <provider>', PROVIDER_OPTION_TEXT)
-  .option('--si-api-key <key>', lang.__('OPT_SI_API_KEY'))
-  .option('--org <slug>', lang.__('OPT_ORG'))
-  .option('--line <line>', LINE_OPTION_TEXT)
+configWrite('delete <name.key>', lang.__('CMD_CONFIG_DELETE_DESC')).action(
+  actionWrapper('config delete', async (ref, { file, ...opts }) =>
+    configDelete(ref, { ...opts, location: file }),
+  ),
+);
+configWrite('release <name>', lang.__('CMD_CONFIG_RELEASE_DESC')).action(
+  actionWrapper('config release', async (name, { file, ...opts }) =>
+    configRelease(name, { ...opts, location: file }),
+  ),
+);
+configCommand('versions <name>', lang.__('CMD_CONFIG_VERSIONS_DESC')).action(
+  actionWrapper('config versions', async (name, { file, ...opts }) =>
+    configVersions(name, { ...opts, location: file }),
+  ),
+);
+configWrite('rollback <name>', lang.__('CMD_CONFIG_ROLLBACK_DESC'))
+  .requiredOption('--to <number>', lang.__('OPT_CONFIG_VERSION'))
   .action(
-    actionWrapper(
-      'config versions',
-      async (name, { file, stage, scope, region, provider, siApiKey, org, line }) => {
-        await configVersions(name, {
-          location: file,
-          stage,
-          scope,
-          region,
-          provider,
-          siApiKey,
-          org,
-          line,
-        });
-      },
+    actionWrapper('config rollback', async (name, { file, to, ...opts }) =>
+      configRollback(name, { ...opts, to: Number(to), location: file }),
     ),
   );
-
-configCmd
-  .command('release <name>')
-  .description(lang.__('CMD_CONFIG_RELEASE_DESC'))
-  .option('--version <version>', lang.__('OPT_CONFIG_VERSION'))
-  .option('-f, --file <path>', FILE_OPTION_TEXT)
-  .option('-s, --stage <stage>', lang.__('OPT_STAGE'))
-  .option('--scope <scope>', lang.__('OPT_CONFIG_SCOPE'))
-  .option('-r, --region <region>', lang.__('OPT_REGION'))
-  .option('-v, --provider <provider>', PROVIDER_OPTION_TEXT)
-  .option('--si-api-key <key>', lang.__('OPT_SI_API_KEY'))
-  .option('--org <slug>', lang.__('OPT_ORG'))
-  .option('--line <line>', LINE_OPTION_TEXT)
-  .action(
-    actionWrapper(
-      'config release',
-      async (name, { version, file, stage, scope, region, provider, siApiKey, org, line }) => {
-        await configRelease(name, {
-          location: file,
-          stage,
-          scope,
-          region,
-          provider,
-          version: version !== undefined ? Number(version) : undefined,
-          siApiKey,
-          org,
-          line,
-        });
-      },
-    ),
-  );
-
-configCmd
-  .command('tag <name>')
-  .description(lang.__('CMD_CONFIG_TAG_DESC'))
-  .requiredOption('--version <version>', lang.__('OPT_CONFIG_VERSION'))
-  .requiredOption('--tag <tag>', lang.__('OPT_CONFIG_TAG'))
-  .option('-f, --file <path>', FILE_OPTION_TEXT)
-  .option('-s, --stage <stage>', lang.__('OPT_STAGE'))
-  .option('--scope <scope>', lang.__('OPT_CONFIG_SCOPE'))
-  .option('-r, --region <region>', lang.__('OPT_REGION'))
-  .option('-v, --provider <provider>', PROVIDER_OPTION_TEXT)
-  .option('--si-api-key <key>', lang.__('OPT_SI_API_KEY'))
-  .option('--org <slug>', lang.__('OPT_ORG'))
-  .option('--line <line>', LINE_OPTION_TEXT)
-  .action(
-    actionWrapper(
-      'config tag',
-      async (name, { version, tag, file, stage, scope, region, provider, siApiKey, org, line }) => {
-        await configTag(name, {
-          location: file,
-          stage,
-          scope,
-          region,
-          provider,
-          version: Number(version),
-          tag,
-          siApiKey,
-          org,
-          line,
-        });
-      },
-    ),
-  );
-
-configCmd
-  .command('delete <name.key>')
-  .description(lang.__('CMD_CONFIG_DELETE_DESC'))
-  .option('-f, --file <path>', FILE_OPTION_TEXT)
-  .option('-s, --stage <stage>', lang.__('OPT_STAGE'))
-  .option('--scope <scope>', lang.__('OPT_CONFIG_SCOPE'))
-  .option('-r, --region <region>', lang.__('OPT_REGION'))
-  .option('-v, --provider <provider>', PROVIDER_OPTION_TEXT)
-  .option('--si-api-key <key>', lang.__('OPT_SI_API_KEY'))
-  .option('--org <slug>', lang.__('OPT_ORG'))
-  .option('--line <line>', LINE_OPTION_TEXT)
-  .action(
-    actionWrapper(
-      'config delete',
-      async (ref, { file, stage, scope, region, provider, siApiKey, org, line }) => {
-        await configDelete(ref, {
-          location: file,
-          stage,
-          scope,
-          region,
-          provider,
-          siApiKey,
-          org,
-          line,
-        });
-      },
-    ),
-  );
+configWrite('discard <name>', lang.__('CMD_CONFIG_DISCARD_DESC')).action(
+  actionWrapper('config discard', async (name, { file, ...opts }) =>
+    configDiscard(name, { ...opts, location: file }),
+  ),
+);
 
 program
   .command('local')
@@ -706,6 +589,14 @@ if (require.main === module) {
   // verb keeps commander's default error, including did-you-mean suggestions.
   if (process.argv[2] === 'plan') {
     program.error(`error: ${lang.__('CMD_PLAN_REMOVED')}`);
+  }
+  // Commander otherwise consumes --version as a successful root action.
+  if (
+    process.argv[2] === 'config' &&
+    (process.argv[3] === 'tag' ||
+      process.argv.slice(3).some((arg) => /^--version(?:=|$)/.test(arg)))
+  ) {
+    program.error(lang.__('CONFIG_LEGACY_COMMAND'));
   }
   program.parse();
 }

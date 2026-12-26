@@ -82,8 +82,11 @@ import {
   configSet,
   configVersions,
   configRelease,
-  configTag,
+  configShow,
+  configRollback,
+  configDiscard,
   configDelete,
+  clearLocalConfigSnapshot,
   writeLocalConfigSnapshot,
 } from '../../../src/commands/config';
 
@@ -95,7 +98,7 @@ const baseOptions = {
   siApiKey: 'si_com_abc_secret',
 };
 
-describe('si config command group (epic #53 P1)', () => {
+describe('si config command group', () => {
   const originalIsTTY = Object.getOwnPropertyDescriptor(process.stdin, 'isTTY');
   let stderrWriteSpy: jest.SpyInstance;
 
@@ -149,15 +152,15 @@ describe('si config command group (epic #53 P1)', () => {
     it('creates a fresh stage-scoped set when the set does not exist', async () => {
       mockReadlineAnswers.push('sup3r-s3cret');
       mockClientObject.get.mockResolvedValueOnce([]); // no existing sets
-      mockClientObject.post.mockResolvedValueOnce({ id: 'cs-new', name: 'db' });
+      mockClientObject.post.mockResolvedValueOnce({ revision: 3, id: 'cs-new', name: 'db' });
       await configSet('db.password', { ...baseOptions, stage: 'prod', type: 'secret' });
       expect(mockClientObject.post).toHaveBeenCalledWith(
-        '/api/v1/config-sets',
+        '/api/v1/config-sets/drafts',
         expect.objectContaining({
           name: 'db',
           scope: 'stage',
-          appId: 'app-1',
-          serviceId: 'svc-1',
+          app_id: 'app-1',
+          service_id: 'svc-1',
           stage: 'prod',
           items: [{ key: 'password', value: 'sup3r-s3cret', type: 'secret' }],
         }),
@@ -168,24 +171,30 @@ describe('si config command group (epic #53 P1)', () => {
     it('merges into the matching scope/stage set and forwards description', async () => {
       mockReadlineAnswers.push('db.prod.internal');
       mockClientObject.get.mockResolvedValueOnce([
-        { id: 'cs-org', name: 'db', scope: 'org', stage: null },
-        { id: 'cs-dev', name: 'db', scope: 'stage', serviceId: 'svc-1', stage: 'dev' },
-        { id: 'cs-prod', name: 'db', scope: 'stage', serviceId: 'svc-1', stage: 'prod' },
+        { revision: 3, id: 'cs-org', name: 'db', scope: 'org', stage: null },
+        { revision: 3, id: 'cs-dev', name: 'db', scope: 'stage', serviceId: 'svc-1', stage: 'dev' },
+        {
+          revision: 3,
+          id: 'cs-prod',
+          name: 'db',
+          scope: 'stage',
+          serviceId: 'svc-1',
+          stage: 'prod',
+        },
       ]);
-      mockClientObject.put.mockResolvedValueOnce({ id: 'cs-prod' });
+      mockClientObject.put.mockResolvedValueOnce({ revision: 3, id: 'cs-prod' });
       await configSet('db.host', { ...baseOptions, stage: 'prod', description: 'prod DB host' });
       expect(mockClientObject.put).toHaveBeenCalledWith(
-        '/api/v1/config-sets/cs-prod',
+        '/api/v1/config-sets/cs-prod/draft',
         expect.objectContaining({
           items: [
             {
               key: 'host',
               value: 'db.prod.internal',
-              type: 'string',
               description: 'prod DB host',
             },
           ],
-          mergeWithLatest: true,
+          revision: 3,
         }),
       );
     });
@@ -193,18 +202,25 @@ describe('si config command group (epic #53 P1)', () => {
     it('creates a stage-scoped set instead of hijacking an existing service-scoped set of the same name', async () => {
       mockReadlineAnswers.push('prod-secret');
       mockClientObject.get.mockResolvedValueOnce([
-        { id: 'cs-svc', name: 'db', scope: 'service', serviceId: 'svc-1', stage: null },
+        {
+          revision: 3,
+          id: 'cs-svc',
+          name: 'db',
+          scope: 'service',
+          serviceId: 'svc-1',
+          stage: null,
+        },
       ]);
-      mockClientObject.post.mockResolvedValueOnce({ id: 'cs-prod', name: 'db' });
+      mockClientObject.post.mockResolvedValueOnce({ revision: 3, id: 'cs-prod', name: 'db' });
       await configSet('db.password', { ...baseOptions, stage: 'prod', type: 'secret' });
       expect(mockClientObject.put).not.toHaveBeenCalled();
       expect(mockClientObject.post).toHaveBeenCalledWith(
-        '/api/v1/config-sets',
+        '/api/v1/config-sets/drafts',
         expect.objectContaining({
           name: 'db',
           scope: 'stage',
           stage: 'prod',
-          serviceId: 'svc-1',
+          service_id: 'svc-1',
         }),
       );
     });
@@ -214,15 +230,19 @@ describe('si config command group (epic #53 P1)', () => {
       const fakeStdin = new PassThrough();
       Object.defineProperty(process, 'stdin', { value: fakeStdin, configurable: true });
       try {
-        fakeStdin.write('stdin-secret\n');
+        fakeStdin.write('stdin-secret  \r\n');
         fakeStdin.end();
         mockClientObject.get.mockResolvedValueOnce([]);
-        mockClientObject.post.mockResolvedValueOnce({ id: 'cs-stdin', name: 'tokens' });
+        mockClientObject.post.mockResolvedValueOnce({
+          revision: 3,
+          id: 'cs-stdin',
+          name: 'tokens',
+        });
         await configSet('tokens.api_key', { ...baseOptions, stdin: true, type: 'secret' });
         expect(mockClientObject.post).toHaveBeenCalledWith(
-          '/api/v1/config-sets',
+          '/api/v1/config-sets/drafts',
           expect.objectContaining({
-            items: [{ key: 'api_key', value: 'stdin-secret', type: 'secret' }],
+            items: [{ key: 'api_key', value: 'stdin-secret  ', type: 'secret' }],
           }),
         );
       } finally {
@@ -245,20 +265,35 @@ describe('si config command group (epic #53 P1)', () => {
   });
 
   describe('configVersions', () => {
-    it('prints version rows with tags', async () => {
+    it('prints version rows with active status', async () => {
       mockClientObject.get
         .mockResolvedValueOnce([
-          { id: 'cs-1', name: 'db', scope: 'stage', serviceId: 'svc-1', stage: 'prod' },
+          {
+            revision: 3,
+            id: 'cs-1',
+            name: 'db',
+            scope: 'stage',
+            serviceId: 'svc-1',
+            stage: 'prod',
+          },
         ])
         .mockResolvedValueOnce({
-          configSet: { id: 'cs-1', name: 'db', scope: 'stage', stage: 'prod', updatedAt: '' },
+          configSet: {
+            revision: 3,
+            id: 'cs-1',
+            name: 'db',
+            scope: 'stage',
+            stage: 'prod',
+            currentVersion: 1,
+            updatedAt: '',
+          },
           versions: [
             {
               versionNumber: 2,
-              tags: ['latest'],
+
               items: [{ key: 'a', value: 'b', type: 'string' }],
             },
-            { versionNumber: 1, tags: [], items: [{ key: 'a', value: 'old', type: 'string' }] },
+            { versionNumber: 1, items: [{ key: 'a', value: 'old', type: 'string' }] },
           ],
         });
       await configVersions('db', baseOptions);
@@ -268,8 +303,15 @@ describe('si config command group (epic #53 P1)', () => {
 
     it('fails with CONFIG_SET_AMBIGUOUS when multiple sets match without --stage or --scope', async () => {
       mockClientObject.get.mockResolvedValueOnce([
-        { id: 'cs-dev', name: 'db', scope: 'stage', serviceId: 'svc-1', stage: 'dev' },
-        { id: 'cs-prod', name: 'db', scope: 'stage', serviceId: 'svc-1', stage: 'prod' },
+        { revision: 3, id: 'cs-dev', name: 'db', scope: 'stage', serviceId: 'svc-1', stage: 'dev' },
+        {
+          revision: 3,
+          id: 'cs-prod',
+          name: 'db',
+          scope: 'stage',
+          serviceId: 'svc-1',
+          stage: 'prod',
+        },
       ]);
       await expect(
         configVersions('db', { location: baseOptions.location, siApiKey: baseOptions.siApiKey }),
@@ -282,84 +324,107 @@ describe('si config command group (epic #53 P1)', () => {
     });
   });
 
-  describe('configRelease', () => {
-    it('moves the latest tag to the requested version (rollback = lower version)', async () => {
+  describe('whole-set lifecycle', () => {
+    const set = {
+      id: 'cs',
+      name: 'db',
+      scope: 'stage',
+      stage: 'prod',
+      serviceId: 'svc-1',
+      currentVersion: 2,
+      revision: 3,
+      hasDraft: true,
+    };
+    it('uses separate revision-checked actions without tag writes', async () => {
       mockClientObject.get
-        .mockResolvedValueOnce([
-          { id: 'cs-1', name: 'db', scope: 'stage', serviceId: 'svc-1', stage: 'prod' },
-        ])
-        .mockResolvedValueOnce({
-          configSet: { id: 'cs-1', name: 'db', scope: 'stage', stage: 'prod', updatedAt: '' },
-          versions: [
-            { versionNumber: 2, tags: ['latest'], items: [] },
-            { versionNumber: 1, tags: [], items: [] },
-          ],
-        });
-      await configRelease('db', { ...baseOptions, version: 1 });
-      expect(mockClientObject.post).toHaveBeenCalledWith('/api/v1/config-sets/cs-1/tag', {
-        versionNumber: 1,
-        tag: 'latest',
-      });
-      expect(logger.info).toHaveBeenCalledWith(expect.stringContaining('CONFIG_RELEASED'));
+        .mockResolvedValueOnce([set])
+        .mockResolvedValueOnce([set])
+        .mockResolvedValueOnce([set]);
+      mockClientObject.post
+        .mockResolvedValueOnce({ previousVersion: 2, currentVersion: 3 })
+        .mockResolvedValueOnce({ previousVersion: 3, currentVersion: 1 });
+      await configRelease('db', { ...baseOptions, ifRevision: '3' });
+      await configRollback('db', { ...baseOptions, to: 1 });
+      await configDiscard('db', baseOptions);
+      expect(mockClientObject.post.mock.calls).toEqual([
+        ['/api/v1/config-sets/cs/release', { revision: 3 }],
+        ['/api/v1/config-sets/cs/rollback', { revision: 3, to: 1 }],
+        ['/api/v1/config-sets/cs/discard', { revision: 3 }],
+      ]);
     });
-
-    it('rejects non-positive or NaN versions before making API calls', async () => {
-      await expect(configRelease('db', { ...baseOptions, version: Number.NaN })).rejects.toThrow(
-        /CONFIG_VERSION_INVALID/,
+    it('rejects field targets, mismatched scope, stale reviews and invalid versions', async () => {
+      await expect(configRelease('db.host', baseOptions)).rejects.toThrow(
+        /CONFIG_SET_NAME_REQUIRED/,
       );
-      await expect(configRelease('db', { ...baseOptions, version: 0 })).rejects.toThrow(
-        /CONFIG_VERSION_INVALID/,
+      await expect(configRelease('db', { ...baseOptions, scope: 'app' })).rejects.toThrow(
+        /CONFIG_SCOPE_CONFLICT/,
       );
+      for (const to of [NaN, -1, 0, 1.5, Infinity])
+        await expect(configRollback('db', { ...baseOptions, to })).rejects.toThrow(
+          /CONFIG_VERSION_INVALID/,
+        );
       expect(mockClientObject.get).not.toHaveBeenCalled();
-    });
-
-    it('warns without --version when already latest', async () => {
-      mockClientObject.get
-        .mockResolvedValueOnce([
-          { id: 'cs-1', name: 'db', scope: 'stage', serviceId: 'svc-1', stage: 'prod' },
-        ])
-        .mockResolvedValueOnce({
-          configSet: { id: 'cs-1', name: 'db', scope: 'stage', stage: 'prod', updatedAt: '' },
-          versions: [{ versionNumber: 2, tags: ['latest'], items: [] }],
-        });
-      await configRelease('db', baseOptions);
-      expect(logger.warn).toHaveBeenCalledWith(
-        expect.stringContaining('CONFIG_RELEASE_ALREADY_LATEST'),
+      mockClientObject.get.mockResolvedValueOnce([set]);
+      await expect(configRelease('db', { ...baseOptions, ifRevision: '2' })).rejects.toThrow(
+        /CONFIG_REVIEW_AGAIN/,
       );
       expect(mockClientObject.post).not.toHaveBeenCalled();
     });
-  });
-
-  describe('configTag', () => {
-    it('attaches a named tag to a version scoped by --scope', async () => {
+    it('selects a single explicit org set even when a service set exists', async () => {
       mockClientObject.get.mockResolvedValueOnce([
-        { id: 'cs-org', name: 'db', scope: 'org', stage: null },
-        { id: 'cs-svc', name: 'db', scope: 'service', serviceId: 'svc-1', stage: null },
+        set,
+        { ...set, serviceId: null, id: 'org', scope: 'org', stage: null },
       ]);
-      await configTag('db', {
-        location: baseOptions.location,
-        siApiKey: baseOptions.siApiKey,
-        scope: 'org',
-        version: 2,
-        tag: 'production',
+      await configDiscard('db', { ...baseOptions, stage: undefined, scope: 'org' });
+      expect(mockClientObject.post).toHaveBeenCalledWith('/api/v1/config-sets/org/discard', {
+        revision: 3,
       });
-      expect(mockClientObject.post).toHaveBeenCalledWith('/api/v1/config-sets/cs-org/tag', {
-        versionNumber: 2,
-        tag: 'production',
+    });
+    it('shows masked draft changes and inherited fallback against the active version after rollback', async () => {
+      const secret = { key: 'token', type: 'secret', value: 'hidden-test-value' };
+      mockClientObject.get.mockResolvedValueOnce([set]).mockResolvedValueOnce({
+        configSet: set,
+        versions: [
+          { versionNumber: 3, items: [{ key: 'host', value: 'wrong' }] },
+          { versionNumber: 2, items: [secret, { key: 'host', value: 'local' }] },
+        ],
+        draft: {
+          items: [secret],
+          changes: [
+            { key: 'token', action: 'modified' },
+            { key: 'host', action: 'deleted' },
+          ],
+        },
+        inherited: [
+          { key: 'db.host', value: 'fallback', source: { scope: 'app', versionNumber: 1 } },
+        ],
       });
+      await configShow('db', baseOptions);
+      const log = (logger.info as jest.Mock).mock.calls.flat().join('\n');
+      expect(log).toContain('host  "local" [stage v2]');
+      expect(log).toContain('~ token  ******** → ********');
+      expect(log).toContain('- host  "local" → "fallback" [app v1]');
+      expect(log).not.toMatch(/hidden-test-value|wrong/);
     });
   });
 
   describe('configDelete', () => {
     it('removes the key through a server-side merge targeting the exact stage set', async () => {
       mockClientObject.get.mockResolvedValueOnce([
-        { id: 'cs-dev', name: 'db', scope: 'stage', serviceId: 'svc-1', stage: 'dev' },
-        { id: 'cs-prod', name: 'db', scope: 'stage', serviceId: 'svc-1', stage: 'prod' },
+        { revision: 3, id: 'cs-dev', name: 'db', scope: 'stage', serviceId: 'svc-1', stage: 'dev' },
+        {
+          revision: 3,
+          id: 'cs-prod',
+          name: 'db',
+          scope: 'stage',
+          serviceId: 'svc-1',
+          stage: 'prod',
+        },
       ]);
       await configDelete('db.host', { ...baseOptions, stage: 'prod' });
       expect(mockClientObject.put).toHaveBeenCalledWith(
-        '/api/v1/config-sets/cs-prod',
-        expect.objectContaining({ items: [], mergeWithLatest: true, removeKeys: ['host'] }),
+        '/api/v1/config-sets/cs-prod/draft',
+        expect.objectContaining({ revision: 3, remove_keys: ['host'] }),
       );
     });
   });
@@ -382,9 +447,9 @@ describe('si config command group (epic #53 P1)', () => {
     it('promptHiddenValue displays prompt to stderr before suppressing echoed characters', async () => {
       mockReadlineAnswers.push('typed-secret');
       mockClientObject.get.mockResolvedValueOnce([
-        { id: 'cs-1', name: 'db', scope: 'stage', serviceId: 'svc-1', stage: 'prod' },
+        { revision: 3, id: 'cs-1', name: 'db', scope: 'stage', serviceId: 'svc-1', stage: 'prod' },
       ]);
-      mockClientObject.put.mockResolvedValueOnce({ id: 'cs-1' });
+      mockClientObject.put.mockResolvedValueOnce({ revision: 3, id: 'cs-1' });
       await configSet('db.host', baseOptions);
       expect(stderrWriteSpy).toHaveBeenCalledWith('CONFIG_SET_VALUE_PROMPT');
       const { createInterface } = await import('node:readline');
@@ -447,6 +512,9 @@ describe('si config command group (epic #53 P1)', () => {
       if (process.platform !== 'win32') {
         expect(fs.statSync(file).mode & 0o777).toBe(0o600);
       }
+      clearLocalConfigSnapshot(tmpDir);
+      expect(fs.existsSync(file)).toBe(false);
+      expect(() => clearLocalConfigSnapshot(tmpDir)).not.toThrow();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     });
   });

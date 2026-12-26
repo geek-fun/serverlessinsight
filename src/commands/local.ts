@@ -8,7 +8,7 @@ import {
   setAppliedConfigMeta,
 } from '../common/configSession';
 import { resolveConfigRefsViaSaas } from '../common/configClient';
-import { writeLocalConfigSnapshot } from './config';
+import { clearLocalConfigSnapshot, writeLocalConfigSnapshot } from './config';
 import { startLocalStack } from '../stack/localStack';
 import { parseYaml, revalYaml } from '../parser';
 import { lang } from '../lang';
@@ -44,10 +44,8 @@ export const runLocal = async (opts: RunLocalOptions) => {
   });
   const ctx = getContext();
 
-  // Epic #53 P1/P2: resolve config-set refs for local runs and write the
-  // merged snapshot the runtime SDK reads in local mode. Without SaaS
-  // credentials the run keeps the raw templates and says so — local stays
-  // offline-capable.
+  // Never let a failed refresh or a different stage reuse the previous run's secrets.
+  clearLocalConfigSnapshot();
   const configRefs = collectConfigRefs(rawIac, stage);
   let evaluatedIac: ServerlessIac;
   let resolvedLocally = false;
