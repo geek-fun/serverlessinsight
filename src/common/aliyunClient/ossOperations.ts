@@ -24,6 +24,7 @@ import {
   BucketReplicationRule,
 } from '../../stack/bucketTypes';
 import { DnsOperations } from './dnsOperations';
+import { uploadMultipartFile } from './ossMultipartUpload';
 import { logger } from '../logger';
 import { lang } from '../../lang';
 import { extractMainDomain, extractHostRecord, normalizeDomain } from '../domainUtils';
@@ -1211,8 +1212,16 @@ const parseReplicationRules = (xml: string): BucketReplicationRule[] => {
       }
     },
 
-    putFile: async (bucketName: string, objectKey: string, filePath: string): Promise<void> => {
+    putFile: async (
+      bucketName: string,
+      objectKey: string,
+      filePath: string,
+      options?: { multipart: boolean },
+    ): Promise<void> => {
       useBucket(bucketName);
+      if (options?.multipart) {
+        return uploadMultipartFile(ossClient, objectKey, filePath);
+      }
       await ossClient.put(objectKey, filePath);
     },
 

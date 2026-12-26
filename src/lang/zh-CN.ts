@@ -1385,7 +1385,21 @@ export const zhCN = {
   RESOURCE_TYPE_UNSUPPORTED: '不支持的资源类型：{{type}}',
   ES_DB_TYPE_VERSION_UNSUPPORTED: '不支持的 ES 数据库类型/版本：{{type}}-{{version}}',
   RESOURCE_FUNCTION_NOT_FOUND: '函数不存在，逻辑 ID：{{logicalId}}',
-  FC3_UPLOADING_CODE: '代码包 {{zipPath}} 大小 {{size}}MB，正在上传到 OSS 存储桶 {{bucketName}}',
+  FC3_UPLOADING_CODE: '正在将 {{zipPath}}（{{size}} MiB）上传到 OSS 存储桶 {{bucketName}}',
+  FC3_BOOTSTRAP_BUCKET_FAILED:
+    '无法为 FC3 代码准备 OSS 存储桶 {{bucketName}}。请检查网络连接及读取或创建存储桶的权限。',
+  OSS_UPLOAD_PROGRESS: '正在将 {{objectKey}} 上传到 OSS（{{percent}}%）',
+  OSS_UPLOAD_RETRY:
+    '上传 {{objectKey}} 到 OSS 时中断（{{reason}}）。将在 {{delay}} 毫秒后进行第 {{retry}} 次重试，最多重试 {{max}} 次。',
+  OSS_UPLOAD_FAILED:
+    '上传 {{objectKey}} 到 OSS 失败（已尝试 {{attempts}} 次）。{{reason}}。解决问题后请重新运行 si deploy。',
+  OSS_UPLOAD_ABORT_FAILED:
+    '无法取消 {{objectKey}} 的 OSS 分片上传。请检查 oss:AbortMultipartUpload 权限并清理本次上传的残留分片。',
+  OSS_UPLOAD_DENIED: 'OSS 拒绝访问，请检查凭证和 oss:PutObject 权限',
+  OSS_UPLOAD_TIMEOUT: 'OSS 请求超时',
+  OSS_UPLOAD_NETWORK: '无法连接到 OSS',
+  OSS_UPLOAD_UNAVAILABLE: 'OSS 繁忙或暂时不可用',
+  OSS_UPLOAD_INVALID: '请检查本地代码包和 OSS 请求配置',
   FC3_HTTP_TRIGGER_DEPENDENT_CLEANUP: "HTTP 触发器 '{{triggerName}}' 应在依赖资源清理前删除",
   FC3_CREATE_RECOVERABLE_RECONCILE:
     '创建函数 {{functionName}} 返回可恢复错误，正在与 provider 状态对账：{{error}}',

@@ -1523,8 +1523,21 @@ export const en = {
   RESOURCE_TYPE_UNSUPPORTED: 'Unsupported resource type: {{type}}',
   ES_DB_TYPE_VERSION_UNSUPPORTED: 'Unsupported ES database type/version: {{type}}-{{version}}',
   RESOURCE_FUNCTION_NOT_FOUND: 'Function not found for logical ID: {{logicalId}}',
-  FC3_UPLOADING_CODE:
-    'Code package {{zipPath}} is {{size}}MB, uploading to OSS bucket {{bucketName}}',
+  FC3_UPLOADING_CODE: 'Uploading {{zipPath}} ({{size}} MiB) to OSS bucket {{bucketName}}',
+  FC3_BOOTSTRAP_BUCKET_FAILED:
+    'Could not prepare OSS bucket {{bucketName}} for FC3 code. Check connectivity and permissions to read or create the bucket.',
+  OSS_UPLOAD_PROGRESS: 'Uploading {{objectKey}} to OSS ({{percent}}%)',
+  OSS_UPLOAD_RETRY:
+    'OSS upload of {{objectKey}} interrupted ({{reason}}). Retry {{retry}} of {{max}} in {{delay}} ms.',
+  OSS_UPLOAD_FAILED:
+    'OSS upload of {{objectKey}} failed on attempt {{attempts}}. {{reason}}. Run si deploy again after resolving the issue.',
+  OSS_UPLOAD_ABORT_FAILED:
+    'Could not abort the OSS upload of {{objectKey}}. Check oss:AbortMultipartUpload permissions and remove any unfinished parts for this upload.',
+  OSS_UPLOAD_DENIED: 'OSS denied access. Check credentials and oss:PutObject permissions',
+  OSS_UPLOAD_TIMEOUT: 'The OSS request timed out',
+  OSS_UPLOAD_NETWORK: 'The connection to OSS failed',
+  OSS_UPLOAD_UNAVAILABLE: 'OSS is busy or temporarily unavailable',
+  OSS_UPLOAD_INVALID: 'Check the local archive and the OSS request settings',
   FC3_HTTP_TRIGGER_DEPENDENT_CLEANUP:
     "HTTP trigger '{{triggerName}}' should be deleted before reaching dependent resource cleanup",
   FC3_CREATE_RECOVERABLE_RECONCILE:
