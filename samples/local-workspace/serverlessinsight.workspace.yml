@@ -1,0 +1,17 @@
+services:
+  orders:
+    file: orders/serverlessinsight.yml
+    dependsOn: [inventory]
+    env:
+      INVENTORY_URL: ${services.inventory.url}
+  inventory:
+    file: inventory/serverlessinsight.yml
+    dependsOn: [pricing]
+    oss: { welcome: 'in stock' }
+    env:
+      PRICING_URL: ${services.pricing.url}
+      STORAGE: ${oss.url}
+  pricing:
+    file: pricing/serverlessinsight.yml
+    env:
+      MARKER: ${ctx.stage}

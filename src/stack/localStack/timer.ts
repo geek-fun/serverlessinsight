@@ -41,7 +41,7 @@ type LocalTimerState = {
   running: boolean;
 };
 
-const timers: Array<NodeJS.Timeout> = [];
+let stopTimers: (() => void) | undefined;
 
 const toSchedule = (cron: string): TimerSchedule | undefined => {
   try {
@@ -96,7 +96,11 @@ export const matchesNow = (schedule: TimerSchedule, now: Date): boolean => {
   return true;
 };
 
-const buildTimerEvent = (provider: string, triggerName: string, payload: string): unknown => {
+export const buildTimerEvent = (
+  provider: string,
+  triggerName: string,
+  payload: string,
+): unknown => {
   const triggerTime = new Date().toISOString();
   if (provider === ProviderEnum.ALIYUN) {
     // Aliyun FC timer event — the handler receives a Buffer of this JSON
@@ -170,6 +174,8 @@ const evaluateTimer = (
   payload: string,
   schedule: TimerSchedule,
   state: LocalTimerState,
+  invoke: typeof fireTimer,
+  missed?: (fn: TimerFunction, triggerName: string) => void,
 ): void => {
   const now = new Date();
   if (schedule.kind === 'every') {
@@ -186,23 +192,29 @@ const evaluateTimer = (
     state.lastTickKey = tickKey;
   }
   if (state.running) {
+    missed?.(fn, triggerName);
     return; // previous invocation still running — skip this tick
   }
   state.running = true;
-  void fireTimer(iac, fn, triggerName, payload).finally(() => {
+  void invoke(iac, fn, triggerName, payload).finally(() => {
     state.running = false;
   });
 };
 
-export const startLocalTimers = (iac: ServerlessIac): void => {
-  stopLocalTimers();
+export const scheduleLocalTimers = (
+  iac: ServerlessIac,
+  invoke: typeof fireTimer,
+  missed?: (fn: TimerFunction, triggerName: string) => void,
+) => {
+  const timers: Array<NodeJS.Timeout> = [];
 
   iac.functions?.forEach((fn) => {
     fn.triggers?.timer?.forEach((timer) => {
       if (timer.enable === false) {
-        logger.info(
-          lang.__('LOCAL_TIMER_DISABLED', { triggerName: timer.name, functionName: fn.name }),
-        );
+        if (invoke === fireTimer)
+          logger.info(
+            lang.__('LOCAL_TIMER_DISABLED', { triggerName: timer.name, functionName: fn.name }),
+          );
         return;
       }
       const schedule = toSchedule(timer.cron);
@@ -214,24 +226,31 @@ export const startLocalTimers = (iac: ServerlessIac): void => {
         return;
       }
 
-      logger.info(
-        lang.__('LOCAL_TIMER_SCHEDULED', {
-          triggerName: timer.name,
-          cron: timer.cron,
-          functionName: fn.name,
-        }),
-      );
+      if (invoke === fireTimer)
+        logger.info(
+          lang.__('LOCAL_TIMER_SCHEDULED', {
+            triggerName: timer.name,
+            cron: timer.cron,
+            functionName: fn.name,
+          }),
+        );
 
       const state: LocalTimerState = { lastTickKey: '', lastFiredAt: Date.now(), running: false };
       const tick = setInterval(() => {
-        evaluateTimer(iac, fn, timer.name, timer.payload ?? '', schedule, state);
+        evaluateTimer(iac, fn, timer.name, timer.payload ?? '', schedule, state, invoke, missed);
       }, 1000);
       timers.push(tick);
     });
   });
+  return () => timers.forEach((tick) => clearInterval(tick));
+};
+
+export const startLocalTimers = (iac: ServerlessIac): void => {
+  stopLocalTimers();
+  stopTimers = scheduleLocalTimers(iac, fireTimer);
 };
 
 export const stopLocalTimers = (): void => {
-  timers.forEach((tick) => clearInterval(tick));
-  timers.length = 0;
+  stopTimers?.();
+  stopTimers = undefined;
 };

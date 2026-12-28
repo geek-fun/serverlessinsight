@@ -1,0 +1,19 @@
+version: 0.1.0
+app: store
+service: orders
+provider: { name: aliyun, region: cn-hangzhou }
+functions:
+  api:
+    name: orders-api
+    code: { runtime: nodejs18, handler: index.handler, path: . }
+    timeout: 5
+    triggers:
+      timer:
+        - { name: heartbeat, cron: '@every 3s', payload: '{"job":"heartbeat"}' }
+events:
+  gateway:
+    type: API_GATEWAY
+    name: store-api
+    triggers:
+      - { method: POST, path: /orders, backend: '${functions.api}' }
+      - { method: GET, path: /health, backend: '${functions.api}' }

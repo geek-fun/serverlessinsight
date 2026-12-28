@@ -39,7 +39,7 @@ const respondRaw = (
   res.end(body);
 };
 
-const parseRequest = (
+export const parseRequest = (
   req: IncomingMessage,
   preservePath: boolean,
   stage?: string,

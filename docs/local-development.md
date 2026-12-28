@@ -1,5 +1,11 @@
 # Local development
 
+For several services, see [Local workspaces](local-workspaces.md). The CLI discovers
+`serverlessinsight.workspace.yml` in the working directory. An explicit `-f`
+takes precedence.
+
+## Single-service mode
+
 Run `si local -f serverlessinsight.yml -s local` from the application's directory.
 No cloud credentials or cloud calls are required for local function invocation.
 The default port is 4567; set `SI_LOCALSTACK_SERVER_PORT` to choose another port.

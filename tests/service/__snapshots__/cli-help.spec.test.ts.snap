@@ -25,7 +25,7 @@ Commands:
                                    CLI)
   destroy [options]                destroy serverless stack
   config                           manage config sets and secrets in SI SaaS
-  local [options]                  run Serverless application locally for
+  local [options] [operation]      run Serverless application locally for
                                    debugging (uses no state backend — no login
                                    or cloud state involved)
   force-unlock [options] <lockId>  manually remove a stuck lock (use with
@@ -68,7 +68,7 @@ Commands:
                                    CLI)
   destroy [options]                destroy serverless stack
   config                           manage config sets and secrets in SI SaaS
-  local [options]                  run Serverless application locally for
+  local [options] [operation]      run Serverless application locally for
                                    debugging (uses no state backend — no login
                                    or cloud state involved)
   force-unlock [options] <lockId>  manually remove a stuck lock (use with
@@ -111,7 +111,7 @@ Commands:
                                    CLI)
   destroy [options]                destroy serverless stack
   config                           manage config sets and secrets in SI SaaS
-  local [options]                  run Serverless application locally for
+  local [options] [operation]      run Serverless application locally for
                                    debugging (uses no state backend — no login
                                    or cloud state involved)
   force-unlock [options] <lockId>  manually remove a stuck lock (use with
@@ -154,7 +154,7 @@ Commands:
                                    CLI)
   destroy [options]                destroy serverless stack
   config                           manage config sets and secrets in SI SaaS
-  local [options]                  run Serverless application locally for
+  local [options] [operation]      run Serverless application locally for
                                    debugging (uses no state backend — no login
                                    or cloud state involved)
   force-unlock [options] <lockId>  manually remove a stuck lock (use with
@@ -197,7 +197,7 @@ Commands:
                                    CLI)
   destroy [options]                destroy serverless stack
   config                           manage config sets and secrets in SI SaaS
-  local [options]                  run Serverless application locally for
+  local [options] [operation]      run Serverless application locally for
                                    debugging (uses no state backend — no login
                                    or cloud state involved)
   force-unlock [options] <lockId>  manually remove a stuck lock (use with
@@ -240,7 +240,7 @@ Commands:
                                    CLI)
   destroy [options]                destroy serverless stack
   config                           manage config sets and secrets in SI SaaS
-  local [options]                  run Serverless application locally for
+  local [options] [operation]      run Serverless application locally for
                                    debugging (uses no state backend — no login
                                    or cloud state involved)
   force-unlock [options] <lockId>  manually remove a stuck lock (use with
@@ -283,7 +283,7 @@ Commands:
                                    CLI)
   destroy [options]                destroy serverless stack
   config                           manage config sets and secrets in SI SaaS
-  local [options]                  run Serverless application locally for
+  local [options] [operation]      run Serverless application locally for
                                    debugging (uses no state backend — no login
                                    or cloud state involved)
   force-unlock [options] <lockId>  manually remove a stuck lock (use with
@@ -326,7 +326,7 @@ Commands:
                                    CLI)
   destroy [options]                destroy serverless stack
   config                           manage config sets and secrets in SI SaaS
-  local [options]                  run Serverless application locally for
+  local [options] [operation]      run Serverless application locally for
                                    debugging (uses no state backend — no login
                                    or cloud state involved)
   force-unlock [options] <lockId>  manually remove a stuck lock (use with
@@ -369,7 +369,7 @@ Commands:
                                    CLI)
   destroy [options]                destroy serverless stack
   config                           manage config sets and secrets in SI SaaS
-  local [options]                  run Serverless application locally for
+  local [options] [operation]      run Serverless application locally for
                                    debugging (uses no state backend — no login
                                    or cloud state involved)
   force-unlock [options] <lockId>  manually remove a stuck lock (use with
@@ -412,7 +412,7 @@ Commands:
                                    CLI)
   destroy [options]                destroy serverless stack
   config                           manage config sets and secrets in SI SaaS
-  local [options]                  run Serverless application locally for
+  local [options] [operation]      run Serverless application locally for
                                    debugging (uses no state backend — no login
                                    or cloud state involved)
   force-unlock [options] <lockId>  manually remove a stuck lock (use with
@@ -455,7 +455,7 @@ Commands:
                                    CLI)
   destroy [options]                destroy serverless stack
   config                           manage config sets and secrets in SI SaaS
-  local [options]                  run Serverless application locally for
+  local [options] [operation]      run Serverless application locally for
                                    debugging (uses no state backend — no login
                                    or cloud state involved)
   force-unlock [options] <lockId>  manually remove a stuck lock (use with
@@ -498,7 +498,7 @@ Commands:
                                    CLI)
   destroy [options]                destroy serverless stack
   config                           manage config sets and secrets in SI SaaS
-  local [options]                  run Serverless application locally for
+  local [options] [operation]      run Serverless application locally for
                                    debugging (uses no state backend — no login
                                    or cloud state involved)
   force-unlock [options] <lockId>  manually remove a stuck lock (use with
@@ -541,7 +541,7 @@ Commands:
                                    CLI)
   destroy [options]                destroy serverless stack
   config                           manage config sets and secrets in SI SaaS
-  local [options]                  run Serverless application locally for
+  local [options] [operation]      run Serverless application locally for
                                    debugging (uses no state backend — no login
                                    or cloud state involved)
   force-unlock [options] <lockId>  manually remove a stuck lock (use with
