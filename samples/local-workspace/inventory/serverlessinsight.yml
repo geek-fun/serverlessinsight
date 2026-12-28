@@ -1,0 +1,11 @@
+version: 0.1.0
+app: store
+service: inventory
+provider: { name: tencent, region: ap-guangzhou }
+functions:
+  api:
+    name: inventory-api
+    code: { runtime: nodejs18, handler: index.handler, path: . }
+    timeout: 5
+    triggers:
+      http: { auth_type: public }

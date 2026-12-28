@@ -23,6 +23,7 @@ import path from 'node:path';
 
 const REQUIRED_ARTIFACTS = [
   'dist/src/stack/localStack/functionRunner.js',
+  'dist/src/stack/localStack/workspace/runtimeHost.js',
   'dist/src/commands/index.js',
 ];
 

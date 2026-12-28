@@ -1717,6 +1717,17 @@ export const en = {
   OPT_AUTO_APPROVE: 'skip interactive approval of plan before deploying',
   OPT_PARAMETER: 'override parameters',
   OPT_DEBUG: 'enable debug mode',
+  LOCAL_WORKSPACE_ERROR: 'Workspace {{service}} failed ({{reason}}).',
+  OPT_WORKSPACE_FILE:
+    'compose serverlessinsight.workspace.yml when present. Explicit -f always wins',
+  OPT_WORKSPACE_JSON: 'emit versioned workspace records as newline-delimited JSON',
+  OPT_WORKSPACE_MODE: 'choose cold or warm workspace workers (default warm)',
+  OPT_WORKSPACE_STRICT: 'require the declared Node major version in workspace mode',
+  OPT_WORKSPACE_NO_WATCH: 'disable workspace code watching',
+  CMD_WORKSPACE_CHECK: 'check the workspace offline without executing handlers',
+  WORKSPACE_READY: 'Workspace {{session}} is ready',
+  WORKSPACE_URL: 'Workspace service {{service}} is listening at {{url}}',
+  WORKSPACE_CLOSED: 'Workspace closed',
   OPT_WATCH: 'enable file watch',
   OPT_STRICT_PREFIX:
     'route requests only via /SI_* prefixes (disable direct resolution of production-shaped URLs)',

@@ -13,6 +13,7 @@ import { validate } from './validate';
 import { deploy } from './deploy';
 import { destroyStack } from './destroy';
 import { runLocal } from './local';
+import { findWorkspace, runWorkspace } from './workspace';
 import {
   configList,
   configSet,
@@ -501,9 +502,14 @@ configWrite('discard <name>', lang.__('CMD_CONFIG_DISCARD_DESC')).action(
 );
 
 program
-  .command('local')
+  .command('local [operation]')
+  .addHelpText('after', 'check — ' + lang.__('CMD_WORKSPACE_CHECK'))
+  .option('--json', lang.__('OPT_WORKSPACE_JSON'))
+  .option('--mode <mode>', lang.__('OPT_WORKSPACE_MODE'))
+  .option('--strict-runtime', lang.__('OPT_WORKSPACE_STRICT'))
+  .option('--no-watch', lang.__('OPT_WORKSPACE_NO_WATCH'))
   .description(lang.__('CMD_LOCAL_DESC'))
-  .option('-f, --file <path>', FILE_OPTION_TEXT)
+  .option('-f, --file <path>', FILE_OPTION_TEXT + ' ' + lang.__('OPT_WORKSPACE_FILE'))
   .option('-s, --stage <stage>', lang.__('OPT_STAGE'), 'default')
   .option('-r, --region <region>', lang.__('OPT_REGION'))
   .option('-v, --provider <provider>', PROVIDER_OPTION_TEXT)
@@ -516,19 +522,25 @@ program
   .action(
     actionWrapper(
       'local',
-      async ({
-        stage,
-        debug,
-        watch,
-        file,
-        provider,
-        region,
-        strictPrefix,
-        siApiKey,
-        org,
-        line,
-      }) => {
-        await runLocal({
+      async (
+        operation,
+        {
+          json,
+          mode,
+          strictRuntime,
+          stage,
+          debug,
+          watch,
+          file,
+          provider,
+          region,
+          strictPrefix,
+          siApiKey,
+          org,
+          line,
+        },
+      ) => {
+        const opts = {
           stage,
           debug: !!debug,
           watch: typeof watch === 'boolean' ? watch : true,
@@ -539,7 +551,11 @@ program
           siApiKey,
           org,
           line,
-        });
+        };
+        const workspace = findWorkspace(file);
+        if (workspace || operation || json || mode || strictRuntime) {
+          await runWorkspace(workspace, { ...opts, json, mode, strictRuntime, operation });
+        } else await runLocal(opts);
       },
     ),
   );
